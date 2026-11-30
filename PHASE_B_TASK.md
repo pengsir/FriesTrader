@@ -145,14 +145,19 @@ changes what the stop protects — it does not affect the take-profit
 gain calculation below, which always measures gain from average cost
 regardless of `stop_reference_basis`.
 
-**If the script fails to run**, do not guess a result: treat this
-position as if a loss-limit breach applied this cycle (`entries_halted
-= true` for new entries/top-ups, this position itself excluded from
-any sell decision) and log `"stage": "stop_loss"` with
-`"stop_pct_used": null, "triggered": false, "action":
-"halt_entries_check_manually", "notes": "stop_loss.py 运行失败 —
-请在下个周期前手动核对该持仓的止损"`. Do not fall
-back to manual computation.
+**If the script fails to run**, set `entries_halted = true` for new
+entries/top-ups this cycle and apply the flat fallback stop, the only
+hand computation allowed here: `drawdown_pct = (average cost - fresh
+quote) / average cost`.
+- If `drawdown_pct >= stop_loss.hard_stop_pct`, treat it as a triggered
+  stop (full-position sell in Step 6) and log `"stage": "stop_loss"` with
+  `"stop_pct_used": <hard_stop_pct>, "stop_reference_basis":
+  "average_cost", "triggered": true, "action": "sell_full_position",
+  "fallback_reason": "stop_loss.py failed to run"`.
+- Otherwise, or if the quote or average cost is unavailable, log
+  `"stage": "stop_loss"` with `"stop_pct_used": null, "triggered": false,
+  "action": "halt_entries_check_manually", "notes": "stop_loss.py 运行失败 —
+  请在下个周期前手动核对该持仓的止损"`.
 
 If `triggered` is true — immediate full-position sell, no thesis
 review, never blocked by a loss-limit halt, executed in Step 6's
@@ -173,7 +178,8 @@ the start of this step, before any of this cycle's sells execute in
 Step 6), check `trade_log.jsonl` for `"stage": "take_profit"` entries
 for this symbol at each tier's exact `gain_pct`, logged since the
 position's quantity last reached zero (a full exit) — collect the
-`gain_pct` values already fired this holding period.
+`gain_pct` values already fired this holding period, ignoring entries
+with `"action": "superseded_by_full_exit"`.
 
 Run:
 `python3 scripts/take_profit.py --average-cost <avg cost> --current-price <fresh quote> --quantity <quantity> --tiers <risk_rules.json take_profit.tiers as "gain_pct:sell_fraction" pairs, e.g. "0.06:0.3333,0.12:0.5,0.20:1.0"> [--already-fired <comma-separated gain_pct values already fired this holding period>]`
@@ -183,9 +189,9 @@ of it — the script already handles the ascending-order,
 cascading-quantity logic for **when a single cycle's gain has jumped
 past more than one not-yet-fired tier at once**.
 
-**If the script fails to run**, treat it like a stop-loss script
-failure: `entries_halted = true` for new entries/top-ups this cycle,
-exclude this position from any sell decision, and log `"stage":
+**If the script fails to run**, set `entries_halted = true` for new
+entries/top-ups this cycle, fire no tier for this position (its
+stop-loss result and any `exit_existing` still apply), and log `"stage":
 "take_profit"` with `"triggered": false, "action":
 "halt_entries_check_manually", "notes": "take_profit.py 运行失败
 — 请在下个周期前手动核对该持仓的止盈档位"`. Do not
@@ -235,10 +241,9 @@ and use its JSON output directly (`overweight_pct`, `qualifies_this_cycle`,
 `consecutive_cycles`, `triggered`, `trim_dollar_amount`, `action`) rather
 than recomputing any of it.
 
-**If the script fails to run**, treat it like a stop-loss/take-profit
-script failure: `entries_halted = true` for new entries/top-ups this
-cycle, exclude this position from any sell decision, and log `"stage":
-"conviction_trim"` with `"triggered": false, "action":
+**If the script fails to run**, set `entries_halted = true` for new
+entries/top-ups this cycle, skip the trim for this position (its other
+sell results still apply), and log `"stage": "conviction_trim"` with `"triggered": false, "action":
 "halt_entries_check_manually", "notes": "conviction_trim.py failed to
 run — verify this position manually before next cycle"`.
 
@@ -266,6 +271,16 @@ sell must actually clear before its freed cash/slot can be counted
 toward a same-cycle buy, and before today's realized P&L (loss-limit
 check, further down) can see it.
 
+**One exit per position:** when a position has more than one sell this
+cycle, resolve them first, in this priority:
+- A triggered stop-loss, then an `exit_existing`, is the only order
+  placed for that position, for its full quantity. Don't place its
+  take-profit or conviction-trim sells; log a line for each with
+  `"action": "superseded_by_full_exit"` and the stage it came from.
+- If a take-profit tier and a conviction trim both fired, place the tier
+  first, then reduce the trim to what's still above `target_size`; skip
+  the trim if nothing is.
+
 1. **Always** call `review_equity_order` first — a preview, never places
    anything.
 2. If it surfaces a blocking alert, do not proceed to placement
@@ -288,8 +303,16 @@ check, further down) can see it.
      3. Otherwise wait ~15 seconds and check once more; use whatever
         `state` comes back, terminal or not — never poll more than
         twice or block the cycle waiting for a fill.
-     Log `"stage": "order", "mode": "live", "placed": true, "order_id":
-     "<id>", "order_state": "<confirmed state from get_equity_orders>",
+     **Duplicate protection:** before placing, compute one `ref_id` per
+     logical order: `python3 -c "import uuid; print(uuid.uuid5(uuid.NAMESPACE_URL,
+     '<today>|<symbol>|<side>|<reason>|<tier_gain_pct or none>'))"`. Pass it
+     to `place_equity_order` and log it. If the call fails or its outcome is
+     unclear, first check `get_equity_orders` for this symbol today. If a
+     matching order exists, use it and don't place another. Otherwise retry
+     once with the same `ref_id`.
+     Log `"stage": "order", "mode": "live", "action": "<buy|sell>",
+     "reason": "<same reason as the pre-trade entry>", "placed": true,
+     "order_id": "<id>", "order_state": "<confirmed state from get_equity_orders>",
      "fill_price": <average_price if filled/partially_filled, else
      null>, "fill_quantity": <cumulative_quantity if filled/partially_filled,
      else null>` in addition to the pre-trade `quote_bid`/`quantity`
@@ -465,7 +488,12 @@ gap, average, or lock condition:**
   <earnings_blackout.blackout_trading_days>` and
   `--trading-days-until-earnings <trading days from today to that
   report.date, 0 if today>`. Omit `--trading-days-until-earnings` if
-  there's no unreported entry (e.g. an ETF, or `not_found`). If the
+  there's no unreported entry (e.g. an ETF, or `not_found`).
+  From the same response, take the latest entry with a non-null
+  `eps.actual` and pass `--thesis-date <candidate's proposal_date>`,
+  `--last-report-date <its report.date>` and `--last-report-timing
+  <its report.timing>`. Omit the last two if there's no reported entry,
+  and omit only `--last-report-timing` if the timing is missing. If the
   call itself fails, skip the buy this cycle (same as a script failure
   below).
 
@@ -479,9 +507,11 @@ Run:
 <price> --last-sell-date <date> --last-sell-was-gain <true|false>
 [--reentry-lock-max-trading-days <N> --trading-days-since-sell <N>]]
 [--earnings-blackout-trading-days <N> [--trading-days-until-earnings
-<N>]]`
+<N>]] [--thesis-date <date> [--last-report-date <date>
+[--last-report-timing <am|pm>]]]`
 and use its JSON output (`entry_price_gap`, `entry_extension`,
-`wash_sale_avoidance`, `sell_reentry_lock`, `earnings_blackout`, `passed`,
+`wash_sale_avoidance`, `sell_reentry_lock`, `earnings_blackout`,
+`earnings_since_thesis`, `passed`,
 `blocking_conditions`, `action`) directly rather than recomputing any
 of it.
 
@@ -517,6 +547,9 @@ false, "proposal_date": "<candidate's date>"` line per entry in
   在 earnings_blackout.blackout_trading_days
   (<threshold>) 之内 -- 本周期跳过买入"` (add `"position_action":
   "top_up"` if it's a top-up candidate)
+- `earnings_since_thesis`: `"reason": "财报 <last_report_date>
+  (<timing>) 发布于 <thesis_date> 的 thesis 之后 -- 在新 thesis 产生前
+  跳过买入"` (add `"position_action": "top_up"` if it's a top-up candidate)
 
 **If `passed` is true but `entry_price_gap.gap_pct` is still
 non-trivial**, re-check against the thesis's `invalidation` criteria —
