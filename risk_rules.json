@@ -14,7 +14,7 @@
     "watchlist_max_candidates": 25,
     "supplementary_scan_id": "5b3196c3-cbad-4089-ae3c-51f500fc00ce",
     "supplementary_scan_max_candidates": 15,
-    "supplementary_scan_note": "Robinhood scan 'Short-term Momentum Breakout' -- $5B-$50B cap (matches universe.min_market_cap_usd/max_market_cap_usd's lower bound), price >= 5, 30d avg volume >= 1M, positive operating margin, RSI(14) 48-73, price above 200d MA and 1.0-1.05x its 20d MA (matches entry_extension), price >= 85% of 52w high, 5d change +1.5% to +18%, 5d/30d avg volume >= 1.15. Deliberately avoids same-day change/relative-volume hard filters because Phase A runs after the close, when day change reads 0. Sorted by same-day relative volume desc. Prior scan 'Cyclical Deep Value' (320b00d0-848f-4029-a358-98c6c641a01c) is kept in Robinhood if you want to switch back. Additive to watchlist_max_candidates, not shared with it -- the watchlist's own slots are never crowded out by scan results.",
+    "supplementary_scan_note": "Robinhood scan 'Short-term Momentum Breakout' -- $5B-$5T cap (matches universe.min_market_cap_usd/max_market_cap_usd), price >= 5, 30d avg volume >= 1M, positive operating margin, RSI(14) 48-73, price above 200d MA and 1.0-1.05x its 20d MA (matches entry_extension), price >= 85% of 52w high, 5d change +1.5% to +18%, 5d/30d avg volume >= 1.15. Deliberately avoids same-day change/relative-volume hard filters because Phase A runs after the close, when day change reads 0. Sorted by same-day relative volume desc. Prior scan 'Cyclical Deep Value' (320b00d0-848f-4029-a358-98c6c641a01c) is kept in Robinhood if you want to switch back. Additive to watchlist_max_candidates, not shared with it -- the watchlist's own slots are never crowded out by scan results.",
 
     "min_avg_daily_volume": 1000000,
     "min_market_cap_usd": 5000000000,
@@ -39,7 +39,7 @@
   },
 
   "cadence": {
-    "news_search_budget_per_cycle": 30
+    "news_search_budget_per_cycle": 40
   },
 
   "position_sizing": {
