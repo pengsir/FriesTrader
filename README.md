@@ -138,7 +138,7 @@ over 60 days, so it meets the price-move threshold and gets a news search;
 the model finds a confirmed earnings beat, no risk flags, and rates it
 `high` conviction, `long`. Next morning it opens at $40.60, within all
 buy-gate limits, and is the only `high`-conviction candidate, so it ranks
-first. `high` is 20% of the account: on $500 that is a $100 buy, placed if
+first. `high` is 30% of the account: on $500 that is a $150 buy, placed if
 the cash buffer holds. Had it opened at $42 — 5% above the thesis price,
 over the `entry_price_gap.max_pct` limit — the buy would be skipped that
 cycle.

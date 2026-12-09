@@ -55,7 +55,7 @@ def main():
     p.add_argument("--min-top-up-usd", type=float, required=True)
     p.add_argument("--min-top-up-pct-of-target", type=float, required=True)
     p.add_argument("--conviction-pct", type=parse_pct_map, required=True,
-                    help='fixed conviction-tier sizing table, e.g. "high:0.20,medium:0.12,low:0.06"')
+                    help='fixed conviction-tier sizing table, e.g. "high:0.30,medium:0.12,low:0.06"')
     p.add_argument("--top-ups-disabled", action="store_true",
                     help="risk_rules.json position_sizing.top_ups_enabled == false: reject every held candidate")
     p.add_argument("--risk-per-trade-pct", type=float, default=None,
