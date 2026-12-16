@@ -21,6 +21,7 @@ main{padding:20px;max-width:1200px;margin:auto}
 h2{font-size:14px;margin:0 0 10px}h3{font-size:13px;margin:14px 0 6px;color:var(--mut)}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--mut);font-weight:500;font-size:12px}
+.why{min-width:260px;max-width:460px}.why summary{cursor:pointer}.why p{margin:4px 0}.why .k{color:var(--mut)}
 .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;border:1px solid var(--line)}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.mut{color:var(--mut)}
 .long{background:rgba(26,143,76,.15);color:var(--ok)}.avoid,.exit_existing{background:rgba(209,56,61,.15);color:var(--bad)}
@@ -80,6 +81,38 @@ function bStats(rows){const rc=rows.filter(r=>r.stage==="risk_check"),od=rows.fi
   return{rcPass:rc.filter(r=>r.passed).length,rcFail:rc.filter(r=>!r.passed).length,placed:od.filter(o=>o.placed).length,dry:od.filter(o=>!o.placed&&o.would_execute).length,cycles:cs.length,
     value:(rows.filter(r=>r.stage==="loss_limit_check").pop()||{}).total_value}}
 
+// ---- 依据: why each order was placed, derived from the logs (nothing is stored separately) ----
+const TH={};A.forEach(r=>r.theses.forEach(t=>{TH[r.date+"|"+t.symbol]=t}));
+const lastWhere=f=>{for(let i=B.length-1;i>=0;i--)if(f(B[i]))return B[i]};
+const clip=(s,n)=>{s=String(s||"");return s.length>n?s.slice(0,n)+"…":s};
+function why(o){
+  const sym=o.symbol,pd=o.proposal_date,th=pd?TH[pd+"|"+sym]:null;let head="",body="";
+  const thesis=t=>t?`<p><b>Thesis ${esc(t.date||"")}:</b> ${esc(t.thesis)}</p><p><b>失效条件:</b> ${esc(t.invalidation)}</p>`:"";
+  if(o.side==="buy"){
+    const rc=lastWhere(r=>r.stage==="risk_check"&&r.symbol===sym&&r.passed&&r.proposal_date===pd&&r.date<=o.date);
+    const conv=(rc&&rc.conviction)||(th&&th.conviction)||"?",topUp=(rc&&rc.position_action==="top_up")||o.position_action==="top_up";
+    head=`${esc(conv)} 信心 long · ${topUp?"加仓":"新开仓"} ${money(o.dollar_amount)}`+(th?` — ${esc(clip(th.thesis,60))}`:"");
+    body=thesis(th);
+    if(rc){const sz=rc.sized_by==="risk"?`按风险定仓(止损线 ${pct(rc.stop_pct)})`:"按信心档位定仓";
+      body+=`<p><span class="k">仓位:</span> ${sz}${rc.sector?" · 行业 "+esc(rc.sector):""}${rc.pct_below_52wk_high!=null?" · 距 52 周高点 "+pct(rc.pct_below_52wk_high):""}${(rc.risk_flags||[]).length?" · 风险标记 "+esc(rc.risk_flags.join(", ")):""}</p>`;
+      if(rc.notes)body+=`<p class="mut">${esc(rc.notes)}</p>`}
+  }else if(o.reason==="stop_loss"){
+    const s=lastWhere(r=>r.stage==="stop_loss"&&r.symbol===sym&&r.date===o.date&&r.triggered);
+    head=s?`止损:回撤 ${pct(s.drawdown_pct)} ≥ 止损线 ${pct(s.stop_pct_used)}(${money(s.entry_price)} → ${money(s.current_price)})`:"止损触发";
+    if(s)body=`<p><span class="k">参考价:</span> ${s.stop_reference_basis==="trailing_high"?"止盈后的最高价":"平均成本"} ${money(s.stop_reference_price)}${s.stdev_20d!=null?" · 20 日波动率 "+pct(s.stdev_20d):""}${s.fallback_reason?" · "+esc(s.fallback_reason):""}</p>`;
+  }else if(o.reason==="take_profit"){
+    const c=B.filter(r=>r.stage==="take_profit"&&r.symbol===sym&&r.date===o.date&&r.triggered).sort((a,b)=>Math.abs((a.quantity_sold||0)-(o.quantity||0))-Math.abs((b.quantity_sold||0)-(o.quantity||0)))[0];
+    head=c?`止盈:盈利 ${pct(c.gain_pct)},触发 ${pct(c.tier_gain_pct)} 档,卖出当时仓位的 ${pct(c.sell_fraction)}`:"止盈触发";
+  }else if(o.reason==="conviction_trim"){
+    const c=lastWhere(r=>r.stage==="conviction_trim"&&r.symbol===sym&&r.date===o.date&&r.triggered);
+    head=c?`信念减仓:信心非 high,超配 ${pct(c.overweight_pct)},已连续 ${c.consecutive_cycles} 个周期,减至目标仓位`:"信念减仓触发";
+  }else if(o.reason==="exit_existing"){
+    const t=pd?TH[pd+"|"+sym]:null;head="主动退出"+(t?` — ${esc(clip(t.thesis,60))}`:"");body=thesis(t);
+  }else head=esc(o.reason||"–");
+  if(o.side==='sell'&&o.fill_quantity!=null)body+=`<p><span class="k">成交:</span> ${esc(o.fill_quantity)} 股 @ ${money(o.fill_price)}${o.source==='phase_c'?' · 触发来源 Phase C 盘中检查':''}</p>`;
+  if(o.notes)body+=`<p class="mut">${esc(o.notes)}</p>`;
+  if(o.wash_sale_flag)body+=`<p class="warn">洗售提示: ${esc(o.wash_sale_note)}</p>`;
+  return `<div class="why"><details><summary>${head}</summary>${body||'<p class="mut">(无更多记录)</p>'}</details></div>`}
 function renderA(r){
   const st=aStats(r);let o=`<div class="card"><h2>Phase A · ${esc(r.date)} ${esc(r.timestamp)}</h2>
   <div class="funnel"><div><b>${st.screened}</b>筛选</div><div><b>${st.passed}</b>通过过滤</div><div><b>${st.signal}</b>有信号</div><div><b>${st.theses}</b>thesis</div><div><b class="ok">${st.long}</b>long</div><div><b class="bad">${st.avoid+st.exit}</b>avoid/exit</div></div>`;
@@ -105,14 +138,15 @@ function renderB(rows,date){
   const rc=by("risk_check");o+='<h3>买入风控</h3>';
   o+=rc.length?'<table><tr><th>标的</th><th>结果</th><th>信心</th><th>金额</th><th>价差</th><th>延伸</th><th>原因</th></tr>'+rc.map(r=>`<tr><td><b>${esc(r.symbol)}</b></td><td class="${r.passed?"ok":"bad"}">${r.passed?"通过":"拒绝"}</td><td>${esc(r.conviction||"")}</td><td>${money(r.dollar_amount)}</td><td>${pct(r.entry_gap_pct)}</td><td>${pct(r.extension_pct)}</td><td class="mut">${esc(r.reason||r.notes||(r.passed?passNote(r):""))}</td></tr>`).join("")+'</table>':'<div class="empty">无</div>';
   const od=by("order");o+='<h3>订单</h3>';
-  o+=od.length?'<table><tr><th>标的</th><th>方向</th><th>状态</th><th>金额</th><th>成交价</th><th>数量</th><th>警报</th></tr>'+od.map(r=>`<tr><td><b>${esc(r.symbol)}</b></td><td>${esc(r.side)}</td><td>${r.placed?`<span class="ok">已成交/已下单</span> ${esc(r.order_state||"")}`:r.would_execute?'<span class="warn">dry-run</span>':"–"}</td><td>${money(r.dollar_amount)}</td><td>${r.fill_price?money(r.fill_price):money(r.quote_ask)}</td><td>${esc(r.fill_quantity??r.quantity??"")}</td><td class="mut">${esc(r.review_alerts||"")}</td></tr>`).join("")+'</table>':'<div class="empty">无订单</div>';
+  o+=od.length?'<table><tr><th>标的</th><th>方向</th><th>状态</th><th>金额</th><th>成交价</th><th>数量</th><th>依据</th><th>警报</th></tr>'+od.map(r=>`<tr><td><b>${esc(r.symbol)}</b></td><td>${esc(r.side)}</td><td>${r.placed?`<span class="ok">已成交/已下单</span> ${esc(r.order_state||"")}`:r.would_execute?'<span class="warn">dry-run</span>':"–"}</td><td>${money(r.dollar_amount)}</td><td>${r.fill_price?money(r.fill_price):money(r.quote_ask)}</td><td>${esc(r.fill_quantity??r.quantity??"")}</td><td>${why(r)}</td><td class="mut">${esc(r.review_alerts||"")}</td></tr>`).join("")+'</table>':'<div class="empty">无订单</div>';
   by("watchlist_sync").forEach(w=>o+=`<h3>Watchlist 同步</h3><p>${esc(w.list)} · 新增 ${esc((w.added||[]).join(", ")||"无")} · 已存在 ${esc((w.skipped_already_present||[]).join(", ")||"无")} · 错误 ${(w.errors||[]).length}</p>`);
   return o+'</div>'}
 
 function viewDay(){
   const br=bDay(day);
   // Show the Phase A run that feeds this day's Phase B: the one named by proposal_date, else the latest run before this day.
-  const pd=(br.find(r=>r.proposal_date)||{}).proposal_date;
+  // Only risk_check rows: stop-loss/take-profit orders stamp proposal_date with their own run date.
+  const pd=(br.find(r=>r.stage==="risk_check"&&r.proposal_date)||{}).proposal_date;
   const src=pd||[...new Set(A.map(r=>r.date))].filter(d=>d<day).pop();
   const ar=src?aDay(src).slice(-1):[];
   const title=`上一交易日 Phase A(供 ${day} 的 Phase B 使用,日期 ${src||"未知"})`+(br.length?"":" · 当日 Phase B 尚未运行");
@@ -137,7 +171,7 @@ function viewRange(){
   <div class="card"><h2>账户总值</h2>${line(bs.filter(x=>x.s.value!=null).map(x=>({label:x.d,v:x.s.value})))}</div>
   <div class="card"><h2>每日下单</h2>${bars(bs.map(x=>({label:x.d,vals:{真实:x.s.placed,"dry-run":x.s.dry}})),["真实","dry-run"],["#2f6fed","#c98a00"])}</div></div>
   <div class="card"><h2>标的出现次数</h2><table><tr><th>标的</th><th>thesis 次数</th><th>long 次数</th><th>最近</th></tr>${Object.entries(sym).sort((a,b)=>b[1].long-a[1].long||b[1].n-a[1].n).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${v.n}</td><td>${v.long}</td><td>${v.last}</td></tr>`).join("")}</table></div>
-  <div style="height:14px"></div><div class="card"><h2>订单历史</h2>${orders.length?'<table><tr><th>日期</th><th>标的</th><th>方向</th><th>模式</th><th>状态</th><th>金额</th><th>成交价</th></tr>'+orders.map(r=>`<tr><td>${r.date} ${r.timestamp}</td><td><b>${esc(r.symbol)}</b></td><td>${esc(r.side)}</td><td>${esc(r.mode)}</td><td>${r.placed?'<span class="ok">已下单</span>':r.would_execute?'<span class="warn">dry-run</span>':"–"}</td><td>${money(r.dollar_amount)}</td><td>${r.fill_price?money(r.fill_price):"–"}</td></tr>`).join("")+'</table>':'<div class="empty">无订单</div>'}</div>
+  <div style="height:14px"></div><div class="card"><h2>订单历史</h2>${orders.length?'<table><tr><th>日期</th><th>标的</th><th>方向</th><th>模式</th><th>状态</th><th>金额</th><th>成交价</th><th>依据</th></tr>'+orders.map(r=>`<tr><td>${r.date} ${r.timestamp}</td><td><b>${esc(r.symbol)}</b></td><td>${esc(r.side)}</td><td>${esc(r.mode)}</td><td>${r.placed?'<span class="ok">已下单</span>':r.would_execute?'<span class="warn">dry-run</span>':"–"}</td><td>${money(r.dollar_amount)}</td><td>${r.fill_price?money(r.fill_price):"–"}</td><td>${why(r)}</td></tr>`).join("")+'</table>':'<div class="empty">无订单</div>'}</div>
   <div style="height:14px"></div><div class="card"><h2>每日明细</h2>${ds.slice().reverse().map(d=>`<a href="#" data-d="${d}" class="chip" style="margin:2px;display:inline-block;text-decoration:none">${d}</a>`).join("")}</div>`;
   $("#app").innerHTML=o;
   document.querySelectorAll("[data-d]").forEach(a=>a.onclick=e=>{e.preventDefault();day=a.dataset.d;setMode("day")})}
