@@ -15,8 +15,8 @@
 - 新闻来源：Phase A 用网页搜索（WebSearch），没有固定的新闻 API 或 RSS。引用最多的是 finviz.com 这类聚合站，和“优先一手来源”的要求有差距。
 - 账户快照：Phase B 调用 `get_portfolio` 记录；Phase C 不记录账户数字。
 - 止损集群熔断（`scripts/stop_cluster.py`，配置在 `risk_rules.json` 的 `loss_limits.stop_cluster`）：
-  - 最近 5 个交易日内有 3 次及以上止损，即形成集群。
-  - 距最近一次止损不满 3 个交易日，禁止新开仓和加仓。
+  - 最近 4 个交易日内有 4 次及以上止损，即形成集群（2026-12-17 起由 3/5 次放宽，见 `risk_rules.json`）。
+  - 距最近一次止损不满 2 个交易日，禁止新开仓和加仓。
   - 之后若集群仍在窗口内，新仓金额乘以 0.5。
   - 只影响买入，卖出不受影响。
 - 仪表盘：`python3 dashboard/build.py --open` 生成 `dashboard/dist/index.html`（已加入 .gitignore）。

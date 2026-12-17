@@ -114,8 +114,8 @@ candidates are bought:
 - **Circuit breakers** (`pnl_pct.py`, `stop_cluster.py`). New entries halt
   when the day's/week's realized loss reaches `loss_limits.daily_loss_limit_pct_of_account`
   / `weekly_loss_limit_pct_of_account` (currently 2% / 4%), or when
-  `loss_limits.stop_cluster` sees 3+ stop-outs in 5 trading days (pause
-  3 trading days, then half-size until the cluster ages out).
+  `loss_limits.stop_cluster` sees 4+ stop-outs in 4 trading days (pause
+  2 trading days, then half-size until the cluster ages out).
 - **Rank** (`rank_candidates.py`). By conviction, then fewer `risk_flags`,
   then larger percent below the 52-week high.
 - **Size** (`position_sizing.py`). In ranked order, each candidate is

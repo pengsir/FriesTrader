@@ -93,9 +93,9 @@
     "weekly_loss_limit_pct_of_account": 0.04,
     "stop_cluster": {
       "enabled": true,
-      "window_trading_days": 5,
-      "max_stops": 3,
-      "pause_trading_days": 3,
+      "window_trading_days": 4,
+      "max_stops": 4,
+      "pause_trading_days": 2,
       "size_multiplier": 0.5
     },
     "stop_cluster_note": "Circuit breaker for clustered stop-outs. If max_stops or more stop_loss triggers (distinct symbol+date) fall within the last window_trading_days trading days (today = day 0), new entries are halted until pause_trading_days trading days have passed since the most recent stop, then new-entry dollar sizes are multiplied by size_multiplier until the cluster ages out of the window. Computed by scripts/stop_cluster.py; never blocks sells."
